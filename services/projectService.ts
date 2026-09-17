@@ -82,7 +82,11 @@ export const projectService = {
           }
 
           const newPreviousQuantity = financial.round((item.previousQuantity || 0) + (item.currentQuantity || 0));
-          const newPreviousTotal = financial.truncate((item.previousTotal || 0) + (item.currentTotal || 0));
+          // Usa o accumulatedTotal já calculado pelo forceRecalculate acima (linha 61),
+          // que trava no contractTotal quando o item bate 100% da quantidade. Recalcular
+          // aqui do zero (truncate(previousTotal+currentTotal)) descartava esse ajuste e
+          // deixava 1-2 centavos de resíduo grudados no acumulado congelado pra sempre.
+          const newPreviousTotal = item.accumulatedTotal ?? financial.truncate((item.previousTotal || 0) + (item.currentTotal || 0));
 
           return [
             item.id,

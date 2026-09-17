@@ -149,7 +149,15 @@ export class WorkItemsService {
         : this.truncate2(previousQuantity * unitPrice);
     const currentTotal = this.truncate2(currentQuantity * unitPrice);
     const accumulatedQuantity = this.round2(previousQuantity + currentQuantity);
-    const accumulatedTotal = this.truncate2(previousTotal + currentTotal);
+    let accumulatedTotal = this.truncate2(previousTotal + currentTotal);
+    // Item totalmente medido: trava o acumulado no valor do contrato. Sem isso, a
+    // soma dos truncamentos por período pode ficar 1-2 centavos abaixo do contrato
+    // mesmo em 100%, e esse resíduo nunca zera sozinho.
+    const isFullyMeasured =
+      contractTotal > 0 && Math.abs(contractQuantity - accumulatedQuantity) < 0.001;
+    if (isFullyMeasured) {
+      accumulatedTotal = contractTotal;
+    }
     const balanceQuantity = this.round2(contractQuantity - accumulatedQuantity);
     const currentPercentage =
       contractQuantity > 0

@@ -72,7 +72,17 @@ export const treeService = {
       
       node.accumulatedQuantity = financial.round((node.previousQuantity || 0) + (node.currentQuantity || 0));
       node.accumulatedTotal = financial.truncate(node.previousTotal + node.currentTotal);
-      
+
+      // Item totalmente medido (quantidade acumulada bate exatamente com a contratada):
+      // trava o acumulado no valor do contrato. Sem isso, a soma dos truncamentos por
+      // período pode ficar 1-2 centavos abaixo do contrato mesmo em 100%, e esse
+      // resíduo nunca zera sozinho.
+      const isFullyMeasured = node.contractTotal > 0
+        && Math.abs((node.contractQuantity || 0) - node.accumulatedQuantity) < 0.001;
+      if (isFullyMeasured) {
+        node.accumulatedTotal = node.contractTotal;
+      }
+
       node.balanceQuantity = financial.round((node.contractQuantity || 0) - node.accumulatedQuantity);
       node.balanceTotal = financial.truncate(node.contractTotal - node.accumulatedTotal);
       
@@ -99,7 +109,13 @@ export const treeService = {
         ? financial.truncate(storedPreviousTotal)
         : financial.truncate((item.previousQuantity || 0) * newUnitPrice);
       const currentTotal = financial.truncate((item.currentQuantity || 0) * newUnitPrice);
-      const accumulatedTotal = financial.truncate(previousTotal + currentTotal);
+      const accumulatedQuantity = financial.round((item.previousQuantity || 0) + (item.currentQuantity || 0));
+      let accumulatedTotal = financial.truncate(previousTotal + currentTotal);
+      const isFullyMeasured = contractTotal > 0
+        && Math.abs((item.contractQuantity || 0) - accumulatedQuantity) < 0.001;
+      if (isFullyMeasured) {
+        accumulatedTotal = contractTotal;
+      }
       return {
         ...item,
         unitPrice: newUnitPrice,
