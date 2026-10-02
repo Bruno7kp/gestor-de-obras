@@ -1020,6 +1020,106 @@ export class LaborContractsService {
     return updated;
   }
 
+  async removePayment(
+    contractId: string,
+    paymentId: string,
+    instanceId: string,
+    userId?: string,
+  ) {
+    let existing = await this.prisma.laborContract.findFirst({
+      where: { id: contractId, project: { instanceId } },
+    });
+    if (!existing && userId) {
+      existing = await this.prisma.laborContract.findFirst({
+        where: { id: contractId, project: { members: { some: { userId } } } },
+      });
+    }
+    if (!existing) throw new NotFoundException('Contrato nao encontrado');
+
+    await ensureProjectWritable(this.prisma, existing.projectId);
+
+    const payment = await this.prisma.laborPayment.findFirst({
+      where: { id: paymentId, laborContractId: existing.id },
+    });
+    if (!payment) throw new NotFoundException('Pagamento nao encontrado');
+
+    const previousStatus = existing.status;
+
+    const updated = await this.prisma.$transaction(async (prisma) => {
+      await prisma.projectExpense.deleteMany({
+        where: {
+          projectId: existing.projectId,
+          id: payment.id,
+          type: 'labor',
+          itemType: 'item',
+        },
+      });
+      await prisma.laborPayment.delete({ where: { id: payment.id } });
+
+      const remainingPayments = await prisma.laborPayment.findMany({
+        where: { laborContractId: existing.id },
+      });
+      const totals = this.getPaymentTotals(
+        remainingPayments,
+        existing.valorTotal,
+      );
+
+      await prisma.laborContract.update({
+        where: { id: existing.id },
+        data: {
+          valorPago: totals.valorPago,
+          status: totals.status,
+          updatedById: userId ?? null,
+        },
+      });
+
+      return prisma.laborContract.findUnique({
+        where: { id: existing.id },
+        include: {
+          pagamentos: {
+            orderBy: { data: 'asc' },
+            include: {
+              createdBy: {
+                select: { id: true, name: true, profileImage: true },
+              },
+            },
+          },
+          linkedWorkItems: { select: { workItemId: true } },
+        },
+      });
+    });
+
+    await removeLocalUploads([payment.comprovante]);
+
+    void this.auditService.log({
+      instanceId,
+      userId,
+      projectId: existing.projectId,
+      action: 'DELETE',
+      model: 'LaborPayment',
+      entityId: payment.id,
+      before: payment as Record<string, unknown>,
+    });
+
+    if (updated) {
+      await this.emitLaborContractStatusChangedNotification(
+        instanceId,
+        {
+          id: updated.id,
+          projectId: updated.projectId,
+          descricao: updated.descricao,
+          status: updated.status,
+          valorPago: updated.valorPago,
+          valorTotal: updated.valorTotal,
+        },
+        previousStatus,
+        userId,
+      );
+    }
+
+    return updated;
+  }
+
   async remove(id: string, instanceId: string, userId?: string) {
     let existing = await this.prisma.laborContract.findFirst({
       where: { id, project: { instanceId } },

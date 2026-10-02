@@ -100,6 +100,20 @@ export class LaborContractsController {
     );
   }
 
+  @Delete(':id/payments/:paymentId')
+  removePayment(
+    @Param('id') id: string,
+    @Param('paymentId') paymentId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.laborContractsService.removePayment(
+      id,
+      paymentId,
+      req.user.instanceId,
+      req.user.id,
+    );
+  }
+
   @Delete(':id')
   remove(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.laborContractsService.remove(

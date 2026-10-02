@@ -97,6 +97,19 @@ export const laborContractsApi = {
     return normalizeContract(await response.json());
   },
 
+  async removePayment(id: string, paymentId: string): Promise<LaborContract> {
+    const response = await fetch(`${API_BASE}/labor-contracts/${id}/payments/${paymentId}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+
+    if (!response.ok) {
+      throw new Error('Falha ao remover pagamento');
+    }
+
+    return normalizeContract(await response.json());
+  },
+
   async remove(id: string): Promise<void> {
     const response = await fetch(`${API_BASE}/labor-contracts/${id}`, {
       method: 'DELETE',

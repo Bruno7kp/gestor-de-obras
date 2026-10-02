@@ -65,6 +65,10 @@ export const LaborContractsManager: React.FC<LaborContractsManagerProps> = ({
     payment: LaborPayment;
     isNew: boolean;
   } | null>(null);
+  const [confirmDeletePayment, setConfirmDeletePayment] = useState<{
+    contractId: string;
+    payment: LaborPayment;
+  } | null>(null);
   const toast = useToast();
 
   const getInitials = (name?: string | null) => {
@@ -540,6 +544,36 @@ export const LaborContractsManager: React.FC<LaborContractsManagerProps> = ({
     setEditingPayment(null);
   };
 
+  const handleRemovePayment = async (contractId: string, paymentId: string) => {
+    if (isReadOnly) return;
+    setConfirmDeletePayment(null);
+    const contract = contracts.find(c => c.id === contractId);
+    if (!contract) return;
+
+    const previousContracts = contracts;
+    const previousExpenses = project.expenses;
+    const updatedContract = laborContractService.updateContract({
+      ...contract,
+      pagamentos: contract.pagamentos.filter(p => p.id !== paymentId),
+    });
+    const nextContracts = contracts.map(c => c.id === contractId ? updatedContract : c);
+    onUpdateProject({
+      laborContracts: nextContracts,
+      expenses: previousExpenses.filter(expense => expense.id !== paymentId),
+    });
+
+    try {
+      const saved = await laborContractsApi.removePayment(contractId, paymentId);
+      onUpdateProject({
+        laborContracts: nextContracts.map(c => c.id === contractId ? saved : c)
+      });
+    } catch (error) {
+      console.error('Erro ao remover pagamento:', error);
+      onUpdateProject({ laborContracts: previousContracts, expenses: previousExpenses });
+      toast.error('Erro ao remover pagamento.');
+    }
+  };
+
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-20">
       {/* KPIs */}
@@ -894,6 +928,19 @@ export const LaborContractsManager: React.FC<LaborContractsManagerProps> = ({
                             >
                               <Edit2 size={14} />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => !isReadOnly && setConfirmDeletePayment({ contractId: contract.id, payment: pag })}
+                              disabled={isReadOnly}
+                              className={`p-1.5 rounded-lg ${
+                                isReadOnly
+                                  ? 'text-slate-300 cursor-not-allowed'
+                                  : 'text-slate-400 hover:text-rose-500'
+                              }`}
+                              title="Excluir pagamento"
+                            >
+                              <Trash2 size={14} />
+                            </button>
                             <p className="text-sm font-black text-emerald-600">
                               R$ {pag.valor.toLocaleString('pt-BR', {minimumFractionDigits: 2})}
                             </p>
@@ -1029,6 +1076,17 @@ export const LaborContractsManager: React.FC<LaborContractsManagerProps> = ({
         onCancel={() => setConfirmDeleteId(null)}
       />
 
+      <ConfirmModal
+        isOpen={!!confirmDeletePayment}
+        title="Excluir pagamento"
+        message={`Deseja realmente excluir o pagamento "${confirmDeletePayment?.payment.descricao || 'Pagamento'}" de R$ ${(confirmDeletePayment?.payment.valor ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}? O lançamento vinculado no financeiro também será removido.`}
+        confirmLabel="Excluir"
+        cancelLabel="Cancelar"
+        variant="danger"
+        onConfirm={() => confirmDeletePayment && handleRemovePayment(confirmDeletePayment.contractId, confirmDeletePayment.payment.id)}
+        onCancel={() => setConfirmDeletePayment(null)}
+      />
+
       {paymentsListContractId && (() => {
         const plContract = contracts.find(c => c.id === paymentsListContractId);
         if (!plContract) return null;
@@ -1044,6 +1102,7 @@ export const LaborContractsManager: React.FC<LaborContractsManagerProps> = ({
             onClose={() => setPaymentsListContractId(null)}
             onAddPayment={() => handleOpenPaymentModal(plContract.id)}
             onEditPayment={(pag: LaborPayment) => handleOpenPaymentModal(plContract.id, pag)}
+            onDeletePayment={(pag: LaborPayment) => setConfirmDeletePayment({ contractId: plContract.id, payment: pag })}
             onDownloadProof={handleDownloadProof}
           />
         );
@@ -2207,6 +2266,7 @@ const PaymentsListModal = ({
   onClose,
   onAddPayment,
   onEditPayment,
+  onDeletePayment,
   onDownloadProof,
 }: any) => {
   const associado = workforce.find((w: any) => w.id === contract.associadoId);
@@ -2366,6 +2426,19 @@ const PaymentsListModal = ({
                         title="Editar pagamento"
                       >
                         <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => !isReadOnly && onDeletePayment(pag)}
+                        disabled={isReadOnly}
+                        className={`p-1.5 rounded-lg ${
+                          isReadOnly
+                            ? 'text-slate-300 cursor-not-allowed'
+                            : 'text-slate-400 hover:text-rose-500'
+                        }`}
+                        title="Excluir pagamento"
+                      >
+                        <Trash2 size={14} />
                       </button>
                       <p className="text-sm font-black text-emerald-600">
                         R$ {pag.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
