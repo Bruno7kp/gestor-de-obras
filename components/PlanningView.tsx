@@ -3723,6 +3723,73 @@ const SupplyGroupModal = ({
     [items],
   );
 
+  const getRowGross = (item: SupplyGroupItemDraft) =>
+    financial.normalizeMoney((item.quantityNeeded || 0) * (item.unitPrice || 0));
+
+  const grossAmount = useMemo(
+    () => financial.sum(items.map(item => getRowGross(item))),
+    [items],
+  );
+  const groupDiscountValue = useMemo(
+    () => financial.sum(items.map(item => item.discountValue || 0)),
+    [items],
+  );
+  const groupDiscountPercentage = grossAmount > 0
+    ? financial.normalizePercent((groupDiscountValue / grossAmount) * 100)
+    : 0;
+  const [draftGroupDiscount, setDraftGroupDiscount] = useState<{ field: 'value' | 'percent'; value: string } | null>(null);
+
+  // Rateia o desconto do grupo entre os itens, proporcional ao subtotal de cada um.
+  // O centavo que sobra do arredondamento vai para o item de maior subtotal.
+  const distributeGroupDiscount = (targetDiscount: number) => {
+    setItems((prev) => {
+      const eligible = prev
+        .map((item, index) => ({ index, gross: getRowGross(item) }))
+        .filter(({ index, gross }) => gross > 0 && prev[index].description.trim().length > 0);
+      const eligibleGross = financial.sum(eligible.map(({ gross }) => gross));
+      if (eligibleGross <= 0) return prev;
+
+      const target = financial.normalizeMoney(Math.min(Math.max(targetDiscount, 0), eligibleGross));
+      const largest = eligible.reduce((best, row) => (row.gross > best.gross ? row : best), eligible[0]);
+      const shares = new Map<number, number>();
+      eligible.forEach(({ index, gross }) => {
+        if (index === largest.index) return;
+        shares.set(index, financial.normalizeMoney(target * (gross / eligibleGross)));
+      });
+      const othersTotal = financial.sum(Array.from(shares.values()));
+      shares.set(largest.index, financial.normalizeMoney(target - othersTotal));
+
+      return prev.map((item, index) => {
+        const gross = getRowGross(item);
+        const discountValue = shares.get(index) ?? 0;
+        return {
+          ...item,
+          discountDriver: 'value' as DiscountDriver,
+          discountValue,
+          discountPercentage: gross > 0
+            ? financial.normalizePercent((discountValue / gross) * 100)
+            : 0,
+          isEditingTotalNet: false,
+        };
+      });
+    });
+    setDraftDiscountPercentByRow({});
+    setDraftDiscountValueByRow({});
+    setDraftTotalNetByRow({});
+  };
+
+  const handleGroupDiscountChange = (inputValue: string, field: 'value' | 'percent') => {
+    const masked = field === 'percent'
+      ? financial.maskDecimal(inputValue, 2)
+      : financial.maskCurrency(inputValue);
+    setDraftGroupDiscount({ field, value: masked });
+    const parsed = financial.parseLocaleNumber(masked);
+    const targetDiscount = field === 'percent'
+      ? financial.normalizeMoney(grossAmount * (financial.normalizePercent(parsed) / 100))
+      : financial.normalizeMoney(parsed);
+    distributeGroupDiscount(targetDiscount);
+  };
+
   const updateItem = <K extends keyof SupplyGroupItemDraft>(
     index: number,
     key: K,
@@ -4480,6 +4547,58 @@ const SupplyGroupModal = ({
                   ))}
                 </tbody>
                 <tfoot>
+                  <tr className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70">
+                    <td colSpan={6} className="p-3 text-right text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                      Subtotal
+                    </td>
+                    <td className="p-3 text-sm font-black text-slate-700 dark:text-slate-200">
+                      {financial.formatVisual(grossAmount, 'R$')}
+                    </td>
+                    <td className="p-3" />
+                  </tr>
+                  <tr className="bg-slate-50 dark:bg-slate-900/70">
+                    <td colSpan={4} className="p-3 text-right text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                      Desconto no total
+                      <span className="block text-[9px] font-bold normal-case tracking-normal text-slate-400">
+                        Rateado entre os itens, proporcional ao subtotal de cada um
+                      </span>
+                    </td>
+                    <td className="p-3 w-[120px]">
+                      <div className="space-y-2">
+                        <div className="relative">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-black text-rose-400 dark:text-rose-500">%</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            className="w-full pl-6 pr-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-black text-rose-600 dark:text-rose-400 outline-none focus:border-rose-500"
+                            value={draftGroupDiscount?.field === 'percent'
+                              ? draftGroupDiscount.value
+                              : financial.formatVisual(groupDiscountPercentage, '').trim()}
+                            onChange={(event) => handleGroupDiscountChange(event.target.value, 'percent')}
+                            onBlur={() => setDraftGroupDiscount(null)}
+                          />
+                        </div>
+                        <div className="relative">
+                          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-black text-rose-400 dark:text-rose-500">R$</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            className="w-full pl-7 pr-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-black text-rose-600 dark:text-rose-400 outline-none focus:border-rose-500"
+                            value={draftGroupDiscount?.field === 'value'
+                              ? draftGroupDiscount.value
+                              : financial.formatVisual(groupDiscountValue, '').trim()}
+                            onChange={(event) => handleGroupDiscountChange(event.target.value, 'value')}
+                            onBlur={() => setDraftGroupDiscount(null)}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="p-3" />
+                    <td className="p-3 text-sm font-black text-rose-600 dark:text-rose-400">
+                      - {financial.formatVisual(groupDiscountValue, 'R$')}
+                    </td>
+                    <td className="p-3" />
+                  </tr>
                   <tr className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70">
                     <td colSpan={6} className="p-3 text-right text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
                       Total do Grupo
