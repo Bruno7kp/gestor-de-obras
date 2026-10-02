@@ -838,7 +838,14 @@ export class LaborContractsService {
     const transactionResult = await this.prisma.$transaction(async (prisma) => {
       const currentPayment = await prisma.laborPayment.findFirst({
         where: { id: paymentId, laborContractId: existing.id },
-        select: { id: true, createdById: true },
+        select: {
+          id: true,
+          createdById: true,
+          data: true,
+          valor: true,
+          descricao: true,
+          comprovante: true,
+        },
       });
 
       if (currentPayment) {
@@ -963,10 +970,17 @@ export class LaborContractsService {
         action: 'UPDATE',
         model: 'LaborPayment',
         entityId: transactionResult.currentPayment.id,
+        before: {
+          data: transactionResult.currentPayment.data,
+          valor: transactionResult.currentPayment.valor,
+          descricao: transactionResult.currentPayment.descricao,
+          comprovante: transactionResult.currentPayment.comprovante,
+        } as Record<string, unknown>,
         after: {
           data: payment.data,
           valor: payment.valor,
           descricao: payment.descricao,
+          comprovante: payment.comprovante || null,
         } as Record<string, unknown>,
       });
     } else {
