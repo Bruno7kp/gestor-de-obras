@@ -28,7 +28,7 @@ services:
       - db
 
   nginx:
-    image: nginx:1.25-alpine
+    image: nginx:stable-alpine
     ports:
       - "80:80"
       - "443:443"
